@@ -7,7 +7,7 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
-app.use(express.static("public"));
+app.use(express.static("."));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "Monopoli WNI" }));
 
 const rooms = new Map();
