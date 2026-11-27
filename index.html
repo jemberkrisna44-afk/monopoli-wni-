@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monopoli WNI Multiplayer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10251e;color:#fff;font-family:Arial,sans-serif}
+header{text-align:center;padding:16px;background:#174b36}h1{margin:4px;color:#ffda62}
+main{max-width:850px;margin:auto;padding:14px}.panel{background:#1b3c30;border:1px solid #38634f;border-radius:14px;padding:14px;margin:12px 0}
+input,button{font-size:16px;padding:12px;border-radius:9px;border:0;margin:4px}
+input{max-width:100%;width:210px}button{background:#ffcf4b;color:#17251d;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#dce8df}
+.row{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.muted{color:#c6d7ce;font-size:14px}
+#players{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.player{background:#244c3b;border:2px solid #6c947b;border-radius:10px;padding:10px}
+#board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.tile{background:#f4edcf;color:#17251d;border-radius:9px;padding:9px 5px;min-height:90px;text-align:center;display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere}
+.tile b{font-size:14px}.tile small{font-size:11px;margin-top:5px}
+#status{color:#ffdf79;min-height:42px;line-height:1.4}
+.hidden{display:none}
+@media(min-width:650px){#board{grid-template-columns:repeat(4,minmax(0,1fr))}.tile{min-height:105px}}
+</style>
+</head>
+<body>
+<header><h1>🇮🇩 MONOPOLI WNI</h1><div>Multiplayer online • 2–4 pemain</div></header>
+<main>
+<section class="panel" id="connect">
+  <h2>Masuk permainan</h2>
+  <p><input id="name" maxlength="18" placeholder="Nama pemain"></p>
+  <div class="row">
+    <button onclick="createRoom()">Buat Room</button>
+    <input id="roomCode" maxlength="6" placeholder="Kode room">
+    <button class="secondary" onclick="joinRoom()">Gabung</button>
+  </div>
+  <p class="muted">Buat room, lalu bagikan kode kepada teman. Maksimal 4 pemain.</p>
+</section>
+<section class="panel hidden" id="roomPanel">
+  <div class="row"><h2 style="margin:5px 0">Room: <span id="codeLabel"></span></h2><button class="secondary" onclick="copyCode()">Salin kode</button></div>
+  <p id="roomInfo" class="muted"></p>
+  <button id="startBtn" onclick="startGame()">Mulai permainan</button>
+</section>
+<section class="panel hidden" id="gamePanel">
+  <h2>Daftar pemain</h2><div id="players"></div>
+  <h2>Papan permainan</h2><div id="board"></div>
+  <div class="panel">
+    <h2 id="turnLabel">Menunggu pemain...</h2>
+    <h1 id="dice">🎲</h1>
+    <button id="rollBtn" onclick="send({type:'roll'})">Lempar dadu</button>
+    <button id="buyBtn" onclick="send({type:'buy'})" disabled>Beli properti</button>
+    <button id="skipBtn" class="secondary" onclick="send({type:'skip'})" disabled>Lewati</button>
+    <p id="status">Hubungkan pemain untuk mulai.</p>
+  </div>
+</section>
+</main>
+<script>
+let ws, myId=null, roomCode=null, state=null;
+const colors=["#ff7777","#69b8ff","#70d99a","#e9c15b"];
+function connect(){
+  const scheme=location.protocol==="https:"?"wss":"ws";
+  ws=new WebSocket(`${scheme}://${location.host}`);
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.type==="joined"){myId=m.playerId;roomCode=m.code;document.getElementById("codeLabel").textContent=roomCode;document.getElementById("roomPanel").classList.remove("hidden");document.getElementById("connect").classList.add("hidden");}
+    if(m.type==="state"){state=m.state;render();}
+    if(m.type==="error")alert(m.message);
+  };
+  ws.onclose=()=>{document.getElementById("status").textContent="Koneksi terputus. Muat ulang halaman untuk mencoba lagi.";};
+}
+function send(data){if(ws&&ws.readyState===1)ws.send(JSON.stringify(data));else alert("Belum terhubung ke server.");}
+function playerName(){return document.getElementById("name").value.trim()||"Pemain";}
+function createRoom(){if(!ws||ws.readyState!==1)return alert("Server belum terhubung. Muat ulang halaman.");send({type:"create",name:playerName()});}
+function joinRoom(){const code=document.getElementById("roomCode").value.trim();if(!code)return alert("Masukkan kode room.");send({type:"join",name:playerName(),code});}
+function startGame(){send({type:"start"});}
+function copyCode(){if(navigator.clipboard)navigator.clipboard.writeText(roomCode).then(()=>alert("Kode room disalin: "+roomCode));else alert("Kode room: "+roomCode);}
+function render(){
+ document.getElementById("gamePanel").classList.remove("hidden");
+ document.getElementById("roomInfo").textContent=state.players.length+" pemain bergabung. "+(state.started?"Permainan sedang berlangsung.":"Menunggu minimal 2 pemain.");
+ document.getElementById("startBtn").classList.toggle("hidden",state.started);
+ document.getElementById("players").innerHTML=state.players.map((p,i)=>`<div class="player" style="border-color:${colors[i]}"><b>${esc(p.name)}</b><br>💰 Rp${p.money.toLocaleString("id-ID")}<br>📍 ${state.cities[p.pos].name}${p.id===myId?" (Kamu)":""}</div>`).join("");
+ document.getElementById("board").innerHTML=state.cities.map((c,i)=>{
+   const owner=state.owner[i];
+   const ownerName=owner===null?"Belum dimiliki":state.players[owner]?.name||"Pemain";
+   const occupants=state.players.filter(p=>p.pos===i).map(p=>p.id===myId?"🟢":"👤").join(" ");
+   return `<div class="tile"><b>${esc(c.name)}</b><strong>Rp${c.price.toLocaleString("id-ID")}</strong><small>${esc(ownerName)}</small><small>${occupants}</small></div>`;
+ }).join("");
+ const current=state.players[state.turn];
+ const myTurn=current&&current.id===myId;
+ document.getElementById("turnLabel").textContent=state.started?(myTurn?"Giliran kamu!":"Giliran "+current.name):"Menunggu permainan dimulai";
+ document.getElementById("dice").textContent=state.lastDice?"🎲 "+state.lastDice:"🎲";
+ document.getElementById("status").textContent=state.lastMessage||"";
+ document.getElementById("rollBtn").disabled=!state.started||!myTurn;
+ const pending=myTurn && state.lastMessage.includes("Harga Rp");
+ document.getElementById("buyBtn").disabled=!pending;
+ document.getElementById("skipBtn").disabled=!pending;
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+connect();
+</script>
+</body>
+</html>
